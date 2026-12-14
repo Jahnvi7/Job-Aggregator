@@ -1,2 +1,4 @@
 .venv/
 Concepts/
+__pycache__/
+Backend/jobs.json
