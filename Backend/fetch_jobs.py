@@ -10,6 +10,7 @@ from html import unescape
 from datetime import datetime, timezone
 from pydantic import ValidationError
 from models import Job
+from store import save_jobs_to_db
 
 logging.basicConfig(
     level=logging.INFO,
@@ -207,6 +208,7 @@ if __name__ == "__main__":
     jobs = fetch_all_jobs(companies)
     jobs = remove_duplicates(jobs)
     save_jobs(jobs)
+    save_jobs_to_db(companies, jobs)
 
     print("Total jobs:", len(jobs))
     print("Jobs by source:", Counter(job["source"] for job in jobs))
