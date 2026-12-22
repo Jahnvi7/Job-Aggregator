@@ -50,11 +50,16 @@ def get_json(url, label):
 def fetch_greenhouse_jobs(board_token):
     url = f"https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true"
     data = get_json(url, board_token)
-    return data.get("jobs", []) if data else []
+    if data is None:
+        return [], False
+    return data.get("jobs", []), True
 
 def fetch_lever_jobs(site):
     url = f"https://api.lever.co/v0/postings/{site}?mode=json"
-    return get_json(url, site) or []
+    data = get_json(url, site)
+    if data is None:
+        return [], False
+    return data, True
 
 def normalize_greenhouse_job(job, company):
     departments = job.get("departments", [])
@@ -95,9 +100,9 @@ def normalize_lever_job(job, company):
 def fetch_ashby_jobs(board_name):
     url = f"https://api.ashbyhq.com/posting-api/job-board/{board_name}"
     data = get_json(url, board_name)
-    if not data:
-        return []
-    return [j for j in data.get("jobs", []) if j.get("isListed", True)]
+    if data is None:
+        return [], False
+    return [j for j in data.get("jobs", []) if j.get("isListed", True)], True
 
 def normalize_ashby_job(job, company):
 
@@ -123,17 +128,19 @@ SR_MAX_JOBS = 300
 def fetch_smartrecruiters_jobs(company_id):
     summaries = []
     offset = 0
+    total = None
     while len(summaries) < SR_MAX_JOBS:
         url = (
             f"https://api.smartrecruiters.com/v1/companies/{company_id}/postings"
             f"?limit={SR_PAGE_SIZE}&offset={offset}"
         )
         data = get_json(url, company_id)
-        if not data or not data.get("content"):
+        if data is None:
             break
-        summaries.extend(data["content"])
+        total = data.get("totalFound", 0)
+        summaries.extend(data.get("content", []))
         offset += SR_PAGE_SIZE
-        if offset >= data.get("totalFound", 0):
+        if not data.get("content") or offset >= total:
             break
 
     jobs = []
@@ -141,7 +148,9 @@ def fetch_smartrecruiters_jobs(company_id):
         detail = get_json(summary["ref"], f"{company_id}/{summary['id']}")
         if detail:
             jobs.append(detail)
-    return jobs
+
+    complete = total is not None and len(jobs) >= total
+    return jobs, complete
 
 def normalize_smartrecruiters_job(job, company):
     location = job.get("location") or {}
@@ -175,18 +184,23 @@ SOURCES = {
 
 def fetch_all_jobs(companies):
     all_jobs = []
+    complete_companies = set()
     for company in companies:
         name, source, board = company["name"], company["source"], company["board"]
         if source not in SOURCES:
             logging.warning(f"Unsupported ATS: {source}")
             continue
         fetch, normalize = SOURCES[source]
-        for job in fetch(board):
+        raw_jobs, complete = fetch(board)
+        for job in raw_jobs:
             try:
                 all_jobs.append(normalize(job, name))
             except ValidationError as e:
+                complete = False
                 logging.warning(f"Skipped invalid job at {name}: {e.error_count()} errors")
-    return all_jobs
+        if complete:
+            complete_companies.add(name)
+    return all_jobs, complete_companies
 
 def remove_duplicates(jobs):
     unique_jobs = {}
@@ -205,10 +219,10 @@ def load_companies():
 
 if __name__ == "__main__":
     companies = load_companies()
-    jobs = fetch_all_jobs(companies)
+    jobs, complete_companies = fetch_all_jobs(companies)
     jobs = remove_duplicates(jobs)
     save_jobs(jobs)
-    save_jobs_to_db(companies, jobs)
+    save_jobs_to_db(companies, jobs, complete_companies)
 
     print("Total jobs:", len(jobs))
     print("Jobs by source:", Counter(job["source"] for job in jobs))

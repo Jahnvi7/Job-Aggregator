@@ -13,6 +13,12 @@ UPSERT_COMPANY = """
     RETURNING id
 """
 
+CLOSE_MISSING_JOBS = """
+    UPDATE jobs SET closed_at = NOW()
+    WHERE company_id = %s AND closed_at IS NULL
+      AND NOT (external_id = ANY(%s::text[]))
+"""
+
 UPSERT_JOB = """
     INSERT INTO jobs (
         company_id, source_id, external_id, title, location, remote,
@@ -37,7 +43,7 @@ UPSERT_JOB = """
 """
 
 
-def save_jobs_to_db(companies, jobs):
+def save_jobs_to_db(companies, jobs, complete_companies):
     with get_connection() as conn:
         ids = {}
         for company in companies:
@@ -54,5 +60,11 @@ def save_jobs_to_db(companies, jobs):
 
         with conn.cursor() as cur:
             cur.executemany(UPSERT_JOB, rows)
+            closed = 0
+        for name in complete_companies:
+            company_id = ids[name][0]
+            seen = [job["external_id"] for job in jobs if job["company"] == name]
+            closed += conn.execute(CLOSE_MISSING_JOBS, (company_id, seen)).rowcount
+        print("Closed:", closed)
 
     print("Saved to database:", len(rows))
