@@ -1,4 +1,5 @@
 from db import get_connection
+import logging
 
 UPSERT_SOURCE = """
     INSERT INTO sources (name) VALUES (%s)
@@ -42,7 +43,6 @@ UPSERT_JOB = """
         closed_at = NULL
 """
 
-
 def save_jobs_to_db(companies, jobs, complete_companies):
     with get_connection() as conn:
         ids = {}
@@ -60,11 +60,11 @@ def save_jobs_to_db(companies, jobs, complete_companies):
 
         with conn.cursor() as cur:
             cur.executemany(UPSERT_JOB, rows)
-            closed = 0
+        closed = 0
         for name in complete_companies:
             company_id = ids[name][0]
             seen = [job["external_id"] for job in jobs if job["company"] == name]
             closed += conn.execute(CLOSE_MISSING_JOBS, (company_id, seen)).rowcount
-        print("Closed:", closed)
+        logging.info("Closed: %s", closed)
 
-    print("Saved to database:", len(rows))
+    logging.info("Saved to database: %s", len(rows))

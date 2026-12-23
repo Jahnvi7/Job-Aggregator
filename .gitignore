@@ -3,3 +3,4 @@ Concepts/
 __pycache__/
 Backend/jobs.json
 .env
+*.log

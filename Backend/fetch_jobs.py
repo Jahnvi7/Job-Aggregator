@@ -14,7 +14,11 @@ from store import save_jobs_to_db
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(levelname)s: %(message)s"
+    format="%(asctime)s %(levelname)s: %(message)s",
+    handlers=[
+        logging.StreamHandler(),
+        logging.FileHandler(Path(__file__).parent.parent / "refresh.log", encoding="utf-8"),
+    ],
 )
 
 session = requests.Session()
@@ -218,22 +222,15 @@ def load_companies():
         return json.load(file)
 
 if __name__ == "__main__":
-    companies = load_companies()
-    jobs, complete_companies = fetch_all_jobs(companies)
-    jobs = remove_duplicates(jobs)
-    save_jobs(jobs)
-    save_jobs_to_db(companies, jobs, complete_companies)
-
-    print("Total jobs:", len(jobs))
-    print("Jobs by source:", Counter(job["source"] for job in jobs))
-    print("Jobs by company:", Counter(job["company"] for job in jobs))
-
-    greenhouse_job = next(
-        (job for job in jobs if job["source"] == "Greenhouse"),
-        None
-    )
-
-    if greenhouse_job:
-        print(greenhouse_job["description"][:300])
-    else:
-        print("No Greenhouse jobs available.")
+    try:
+        companies = load_companies()
+        jobs, complete_companies = fetch_all_jobs(companies)
+        jobs = remove_duplicates(jobs)
+        save_jobs(jobs)
+        save_jobs_to_db(companies, jobs, complete_companies)
+        logging.info("Total jobs: %s", len(jobs))
+        logging.info("Complete companies: %s/%s", len(complete_companies), len(companies))
+        logging.info("Jobs by source: %s", dict(Counter(job["source"] for job in jobs)))
+    except Exception:
+        logging.exception("Refresh failed")
+        raise
